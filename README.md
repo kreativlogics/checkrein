@@ -33,7 +33,11 @@ up.
 
 - Stdlib Python 3.9+, no dependencies, no network, no telemetry.
 - Every rule has a level (`off`, `ask`, `deny`) and a preset (`relaxed`, `standard`, `strict`).
-- About 40–80 ms per tool call, almost all of it Python start-up.
+- About 40 ms per tool call (median 39 ms for Bash, 41 ms for Write, 39 ms for Read; p95 under 43 ms; 100 runs
+  each on an Apple-silicon Mac with Python 3.15). A slower machine or an older Python adds to that.
+- The hook runs for every tool, not only Bash, Write and Edit. A tool whose input has a `command` (Monitor, tools
+  added later) is judged as Bash, and MCP tools are judged by name; a hook matcher filters only on tool names, so a
+  narrower one would let a new shell-running tool through.
 
 ## What it does
 
