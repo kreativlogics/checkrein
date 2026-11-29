@@ -13,12 +13,14 @@ allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/skillgate.py" --data 
 Request: $ARGUMENTS
 
 1. **Health.** Run `CFG doctor`. Report any line that is not `ok`, with its fix.
-2. **Inventory.** Run `GATE audit --json`. Group the items as: vetted and unchanged; changed since approval; never
+2. **Inventory.** Run `GATE audit --json`. Group the items as: vetted and unchanged; changed on disk since approval
+   (`changed`); updated by their marketplace since they were vetted (`updated`, with the old and new version); never
    vetted; approved but no longer installed. Show keys (`skill:user:name`, `plugin:name@market`) so the user can act
    on them.
 3. **Changed items** matter most: something edited a vetted skill or plugin after approval. Show the static findings
    for each, read the changed files behind any high finding, and suggest re-vetting from the original source with
-   `/checkrein:vet`.
+   `/checkrein:vet`. **Updated plugins** are a new version from the same marketplace: suggest vetting the
+   marketplace again and approving the new version before using it.
 4. **Adopt (only on the user's yes).** For never-vetted items the user already trusts, `GATE adopt <key>...` scans each
    and records it. Items with high findings need `--override`, which only the user may accept. `GATE adopt --all` is
    fine when the user asks for it. checkrein asks the user to confirm adopt (SKL04).

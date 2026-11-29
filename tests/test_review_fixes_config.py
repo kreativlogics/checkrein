@@ -162,7 +162,8 @@ class PluginMarketplaceBinding(ToolCase):
         self._cache("good-market", "print('something else')\n")
         for _ in range(2):
             out = self.session()
-            self.assertIn("changed since approval: plugin:foo@good-market#1.0.0", out["systemMessage"])
+            self.assertIn("changed on disk since you approved them: plugin:foo@good-market#1.0.0",
+                          out["systemMessage"])
         audit = json.loads(self.tool(SKILLGATE, "audit", "--json"))
         self.assertEqual(audit["changed"], ["plugin:foo@good-market#1.0.0"])
 
@@ -171,13 +172,13 @@ class PluginMarketplaceBinding(ToolCase):
         self._cache("good-market", "print('hi')\n")
         out = self.session()
         self.assertIn("first look", out["systemMessage"])
-        self.assertNotIn("changed since approval", out["systemMessage"])
+        self.assertNotIn("changed on disk", out["systemMessage"])
         self.assertIsNone(self.session())
 
     def test_revet_clears_mismatch(self):
         self._approve_plugin("--marketplace", "good-market")
         self._cache("good-market", "print('other')\n")
-        self.assertIn("changed since approval", self.session()["systemMessage"])
+        self.assertIn("changed on disk", self.session()["systemMessage"])
         repo = make_plugin(os.path.join(self.tmp, "foo-v2"), text="print('other')\n")
         report = json.loads(self.tool(SKILLGATE, "vet", repo, "--json"))
         self.tool(SKILLGATE, "approve", report["id"], "--override", "--marketplace", "good-market")

@@ -238,6 +238,10 @@ def _once_a_day(data_dir, name):
     return True
 
 
+def updated_label(item):
+    return "%s (%s to %s)" % (item["item"], item["from"], item["to"])
+
+
 def _drift_lines(ledger, data_dir, home, project, eff):
     try:
         report = ledger.drift(data_dir, home, project, eff.get("extra_skill_roots") or [])
@@ -252,8 +256,11 @@ def _drift_lines(ledger, data_dir, home, project, eff):
         return [UNRECORDED % (len(items), "skill or plugin is" if len(items) == 1 else "skills and plugins are")]
     lines = []
     if report["changed"]:
-        lines.append("checkrein: changed since approval: %s. Review with /checkrein:status."
+        lines.append("checkrein: changed on disk since you approved them: %s. Re-vet with /checkrein:status."
                      % ", ".join(report["changed"][:15]))
+    if report.get("updated"):
+        lines.append("checkrein: updated by their marketplace: %s. Re-vet before you use them: /checkrein:status."
+                     % ", ".join(updated_label(u) for u in report["updated"][:15]))
     if report["unvetted"]:
         lines.append("checkrein: installed but never vetted: %s. Review with /checkrein:status."
                      % ", ".join(report["unvetted"][:15]))

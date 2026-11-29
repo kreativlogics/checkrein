@@ -213,8 +213,12 @@ def cmd_approve(args):
         entry["name"] = r["marketplace"]
         entry["plugins"] = [p for p in r.get("marketplace_plugins") or [] if p]
         entry["plugin_hashes"] = r.get("plugin_hashes") or {}
+        entry["plugin_versions"] = _marketplace_versions(subject, entry["plugins"])
         key = "marketplace:%s" % r["marketplace"]
     else:
+        version = _version_of(gate.plugin_meta(subject)[1])
+        if version:
+            entry["version"] = version
         # A plugin approval covers installs from one named marketplace only, so the same name offered by another
         # marketplace is not trusted by accident.
         market = args.marketplace
@@ -237,6 +241,33 @@ def cmd_approve(args):
         print("Now run:\n  claude plugin install %s@%s" % (r["name"], entry["marketplace"]))
     print("Claude Code downloads the plugin again when installing. The next session start compares that copy "
           "with what was vetted and reports a difference.")
+
+
+def _version_of(meta):
+    version = meta.get("version") if isinstance(meta, dict) else None
+    return version if isinstance(version, str) and version.strip() else None
+
+
+def _marketplace_versions(subject, names):
+    """The version of each covered plugin as vetted: its plugin.json, else its marketplace entry."""
+    _file, meta = gate.plugin_meta(subject)
+    try:
+        with open(os.path.join(subject, ".claude-plugin", "marketplace.json")) as fh:
+            meta = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    versions = {}
+    for p in (meta.get("plugins") if isinstance(meta, dict) else None) or []:
+        if not isinstance(p, dict) or p.get("name") not in names:
+            continue
+        version = None
+        src = p.get("source")
+        if isinstance(src, str) and src.startswith("."):
+            version = _version_of(gate.plugin_meta(os.path.join(subject, src))[1])
+        version = version or _version_of(p)
+        if version:
+            versions[p["name"]] = version
+    return versions
 
 
 def _install_skill(args, home, data, project, r, subject, led, entry):
@@ -285,7 +316,8 @@ def cmd_audit(args):
         sys.exit("Error: %s" % exc)
     if report is None:
         items = ledger.inventory(home, project, eff.get("extra_skill_roots") or [])
-        report = {"ledger": False, "unvetted": sorted(items), "changed": [], "missing": [], "bound": [], "ok": 0}
+        report = {"ledger": False, "unvetted": sorted(items), "changed": [], "updated": [], "missing": [],
+                  "bound": [], "ok": 0}
     else:
         report["ledger"] = True
     if args.json:
@@ -293,7 +325,11 @@ def cmd_audit(args):
         return
     if not report["ledger"]:
         print("No ledger yet.")
-    for label, key in (("Changed since approval", "changed"), ("Never vetted", "unvetted"),
+    if report.get("updated"):
+        print("Updated by their marketplace since you vetted them (re-vet):")
+        for item in report["updated"]:
+            print("  %s (%s to %s)" % (item["item"], item["from"], item["to"]))
+    for label, key in (("Changed on disk since approval", "changed"), ("Never vetted", "unvetted"),
                        ("Newly installed plugin code (first look)", "bound"),
                        ("Approved but not installed", "missing")):
         if report[key]:
@@ -301,7 +337,7 @@ def cmd_audit(args):
             for item in report[key]:
                 print("  %s" % item)
     print("Unchanged: %d" % report["ok"])
-    if report["changed"] or report["unvetted"]:
+    if report["changed"] or report.get("updated") or report["unvetted"]:
         print("Review an item: skillgate vet <its folder>. Record it as trusted: skillgate adopt <key>.")
 
 

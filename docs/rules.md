@@ -185,8 +185,10 @@ SLF01: `npx @anthropic-ai/claude-code …` is checked as `claude …`.
 At session start, lists skills and plugins that changed since they were approved, were never vetted, or were approved
 but are no longer installed. Skill folders nested in the project (`packages/app/.claude/skills`) are listed too; the
 search skips `node_modules` and `.git` and stops 8 folders deep or after 20,000 folders. If the copy Claude Code
-downloaded differs from what was vetted, it is listed under changed at every session start until you vet and approve
-that content. Nothing is blocked. Turn it off with `rules.SKL05 off`. Run `/checkrein:status` to review or adopt what is
+downloaded differs from what was vetted, it is listed at every session start until you vet and approve that content:
+as **updated by their marketplace** (`plugin:foo@market (1.2.0 to 1.3.0)`) when its version differs from the version
+you vetted, and as **changed on disk** when the version is the same or the files changed after Claude Code downloaded
+them. Nothing is blocked. Turn it off with `rules.SKL05 off`. Run `/checkrein:status` to review or adopt what is
 already installed.
 
 ## SLF01
