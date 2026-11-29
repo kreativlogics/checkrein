@@ -31,6 +31,8 @@ and writes your config after you agree. `/checkrein:status` brings the skills an
 ledger. Until you run `/checkrein:config`, each session starts with one line saying checkrein is on and how to set it
 up.
 
+- Minimum Claude Code version: 2.1.332, the version it is tested with and the first with every hook event
+  checkrein uses.
 - Stdlib Python 3.9+, no dependencies, no network, no telemetry.
 - Every rule has a level (`off`, `ask`, `deny`) and a preset (`relaxed`, `standard`, `strict`).
 - About 40 ms per tool call (median 39 ms for Bash, 41 ms for Write, 39 ms for Read; p95 under 43 ms; 100 runs
