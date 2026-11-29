@@ -67,7 +67,7 @@ def _fail(payload, message):
     mode = _fail_mode(payload)
     if mode == "allow":
         return
-    _pre_output(mode, "checkrein could not check this call: %s Fix it with /checkrein:config doctor. "
+    _pre_output(mode, "checkrein could not check this call: %s Fix it with /checkrein:status doctor. "
                       "(fail_mode is %s.)" % (message, mode))
 
 
@@ -173,7 +173,7 @@ def pre(payload):
         if _FAIL_ORDER.index(mode) > _FAIL_ORDER.index(level if level in _FAIL_ORDER else "allow"):
             level = mode
         reason = (reason + "\n" if reason else "") + (
-            "checkrein could not finish every check (%s). Fix it with /checkrein:config doctor. (fail_mode is %s.)"
+            "checkrein could not finish every check (%s). Fix it with /checkrein:status doctor. (fail_mode is %s.)"
             % ("; ".join(decision.errors), mode))
     if level not in ("ask", "deny"):
         return
@@ -218,7 +218,7 @@ def _config_failed(payload, message):
     _config_output("checkrein SLF02 (deny): checkrein could not check this settings change (%s), so it is not "
                    "applied to this session. (fail_mode is %s.)" % (message, mode),
                    "checkrein could not check a settings change (%s); it applies from your next session. "
-                   "Run /checkrein:config doctor." % message)
+                   "Run /checkrein:status doctor." % message)
 
 
 def skillshell(payload):
@@ -252,7 +252,7 @@ def _skillshell_failed(payload, message):
     mode = _fail_mode(payload if isinstance(payload, dict) else {})
     if mode == "allow":
         return
-    _skill_output("checkrein could not check this skill's shell command: %s Fix it with /checkrein:config doctor. "
+    _skill_output("checkrein could not check this skill's shell command: %s Fix it with /checkrein:status doctor. "
                   "(fail_mode is %s.)" % (message, mode))
 
 
@@ -266,7 +266,7 @@ def session(payload):
     try:
         eff = cfg.resolve(data_dir, project)
     except cfg.ConfigError as exc:
-        _emit({"systemMessage": "checkrein: config problem: %s Run /checkrein:config doctor." % exc})
+        _emit({"systemMessage": "checkrein: config problem: %s Run /checkrein:status doctor." % exc})
         return
     lines.extend("checkrein: %s" % n for n in eff.notes)
     configured = _has_user_config(data_dir)
@@ -429,7 +429,7 @@ def _crashed(mode, payload, exc):
         elif mode == "skillshell":
             _skillshell_failed(payload, "internal error (%s: %s)." % (type(exc).__name__, str(exc)[:300]))
         else:
-            _emit({"systemMessage": "checkrein: session check failed (%s). Run /checkrein:config doctor."
+            _emit({"systemMessage": "checkrein: session check failed (%s). Run /checkrein:status doctor."
                                     % type(exc).__name__})
     except BaseException:  # noqa: BLE001 - fail_mode itself failed, so the strictest answer stands.
         if mode in ("pre", "skillshell"):

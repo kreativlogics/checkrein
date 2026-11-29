@@ -7,8 +7,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" pre",
-            "timeout": 15
+            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" pre || exit 2",
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }
@@ -31,8 +32,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" config",
-            "timeout": 15
+            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" config || exit 2",
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }
@@ -43,8 +45,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" skillshell",
-            "timeout": 15
+            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" skillshell || exit 2",
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }

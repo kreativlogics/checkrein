@@ -532,7 +532,7 @@ _SKL06_CHANGED = ('The skill "%s"%s changed since you approved it, so its shell 
 _SKL06_UNRECORDED = ('The skill "%s"%s is not in the install ledger, so its shell command does not run. Review it '
                      'with /checkrein:status.')
 _SKL06_LEDGER = ("The install ledger can't be read (%s), so checkrein can't tell whether the skill \"%s\" is the one "
-                 "you approved; its shell command does not run. Run /checkrein:config doctor.")
+                 "you approved; its shell command does not run. Run /checkrein:status doctor.")
 _USER_SOURCES = ("usersettings", "user")
 _PROJECT_SOURCES = ("projectsettings", "project")
 _PLUGIN_SOURCES = ("plugin", "plugins")

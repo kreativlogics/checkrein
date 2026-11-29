@@ -1078,7 +1078,7 @@ def _expand_path(word, cwd, home):
         if cwd and _plain_relative(w) and _plain_folder(cwd):
             # Folders checkrein tracks are already normal; normpath on long ones is slow on Python 3.9.
             return cwd + "/" + w.rstrip("/")
-        return os.path.normpath(w if os.path.isabs(w) else os.path.join(cwd or os.getcwd(), w))
+        return _normpath(w if os.path.isabs(w) else os.path.join(cwd or os.getcwd(), w))
     for var, val in (("$CLAUDE_PLUGIN_DATA", os.environ.get("CLAUDE_PLUGIN_DATA")),
                      ("${CLAUDE_PLUGIN_DATA}", os.environ.get("CLAUDE_PLUGIN_DATA")),
                      ("$CLAUDE_PLUGIN_ROOT", os.environ.get("CLAUDE_PLUGIN_ROOT")),
@@ -1089,7 +1089,22 @@ def _expand_path(word, cwd, home):
             w = val + w[len(var):]
     if not os.path.isabs(w):
         w = os.path.join(cwd or os.getcwd(), w)
-    return os.path.normpath(w)
+    return _normpath(w)
+
+
+def _normpath(path):
+    """normpath that resolves a symlink before the '..' that follows it, as the OS does (CR-QA-001)."""
+    if ".." not in path.split("/"):
+        return os.path.normpath(path)
+    out = "/" if path.startswith("/") else ""
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            out = os.path.dirname(os.path.realpath(out)) if out else ".."
+        else:
+            out = os.path.join(out, part) if out else part
+    return os.path.normpath(out or ".")
 
 
 def _plain_relative(word):
@@ -1596,8 +1611,8 @@ class _Walker(object):
     def git(self, argv, env, aliases):
         """Shell text and commands git runs for its config, environment and subcommands. Returns the argv an alias
         defined in the same call expands to, or None."""
-        configs, cdirs, at = _git_globals(argv)
         full_env = self.scope.env(env)
+        configs, cdirs, at = _git_globals(argv, full_env)
         configs.extend(_git_env_configs(full_env))
         texts = []
         sub = _base(argv[at]) if at < len(argv) else ""
@@ -2139,7 +2154,7 @@ _GIT_SHELL_ENV = ("GIT_SSH_COMMAND", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_P
                   "GIT_ASKPASS", "GIT_SSH", "GIT_PROXY_COMMAND", "EDITOR", "VISUAL", "PAGER")
 
 
-def _git_globals(argv):
+def _git_globals(argv, env=None):
     """git's options before the subcommand: ([(config key, value or None)], [-C folders], subcommand index)."""
     configs = []
     dirs = []
@@ -2153,7 +2168,14 @@ def _git_globals(argv):
             dirs.append(value)
         elif a == "--config-env" or a.startswith("--config-env="):
             spec = a.split("=", 1)[1] if "=" in a else value
-            configs.append((spec.split("=", 1)[0].lower(), None))  # The value is in a variable.
+            key, _, var = spec.partition("=")
+            key = key.lower()
+            if env is not None and var in env:
+                configs.append((key, env[var]))
+            elif key.startswith("alias."):
+                configs.append((key, _Dyn("")))  # The variable's value is unknown: ask.
+            else:
+                configs.append((key, None))  # The value is in a variable.
         i += 2 if a in _GIT_VALUE else 1
     return configs, dirs, i
 

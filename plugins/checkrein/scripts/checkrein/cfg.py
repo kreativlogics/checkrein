@@ -73,7 +73,7 @@ CONFIG_MAX_BYTES = 256 * 1024
 
 
 PROJECT_IGNORED_NOTE = ("The project config (.checkrein/config.json) is invalid, so all of it is ignored; your own "
-                        "config and the defaults apply. Run /checkrein:config doctor to see what is wrong.")
+                        "config and the defaults apply. Run /checkrein:status doctor to see what is wrong.")
 
 
 class ConfigError(Exception):

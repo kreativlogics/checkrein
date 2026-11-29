@@ -71,7 +71,10 @@ def _clean_quarantine(data):
 
 def cmd_vet(args):
     home, data, project = _paths(args)
-    os.makedirs(gate.quarantine_dir(data), exist_ok=True)
+    try:
+        os.makedirs(gate.quarantine_dir(data), exist_ok=True)
+    except OSError as exc:
+        sys.exit("Error: checkrein's data folder is not writable (%s).\n%s" % (exc, NOTHING_INSTALLED))
     _clean_quarantine(data)
     eff = cfg.resolve(data, project)
     scanner = None if args.no_scanner else (eff.get("scanner") or {})

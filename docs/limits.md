@@ -75,7 +75,7 @@ Most are tested as expected failures in `tests/test_cfgtool.py`, so a change tha
 - **SLF02 protects the running session only.** When a settings file changes mid-session (a git checkout, pull or
   merge, another program, your editor), the ConfigChange hook blocks a change that turns checkrein or all hooks off,
   so this session keeps checkrein on. The file itself is not changed back: the change applies from the next session,
-  and checkrein says so when it blocks. Policy (managed) settings are never blocked, since Claude Code ignores a block
+  and Claude Code does not show the block to you (it drops messages from this hook), so look at the settings file if a change does not take effect. Policy (managed) settings are never blocked, since Claude Code ignores a block
   there. Changes to `pluginConfigs`, `hooks` or `env` that arrive this way are not judged, only the two switches. A
   settings file that is not valid JSON is let through. Claude Code gives the hook the file's path, not the change, so
   checkrein reads the file as it is when the hook runs.

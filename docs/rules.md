@@ -275,10 +275,8 @@ Claude Code tells hooks when a settings file changes during a session (the `Conf
 source and path but not its content). checkrein reads the file as it is now, and when it sets checkrein (from its
 own marketplace) to anything but `true` in `enabledPlugins`, or sets `disableAllHooks`, it blocks the change. A block
 means the new settings are not applied to the running session: checkrein stays on until the session ends, and the
-change applies from the next session. This holds for anyone's edit, yours too, so checkrein also shows you a line:
-
-`checkrein SLF02: ~/.claude/settings.json now turns off checkrein. This session keeps checkrein on. If you made this
-change, it applies from your next session; if you did not, look at the file.`
+change applies from the next session. This holds for anyone's edit, yours too. Claude Code discards messages from this hook, so you are not shown a line;
+the block is only noted in the debug log. If a settings change does not take effect, it applies from your next session.
 
 User, project and local settings are checked. Policy (managed) settings are never blocked: Claude Code ignores a
 block there. A missing file, or one that is not valid JSON, is let through: Claude Code can't apply it either. SLF01

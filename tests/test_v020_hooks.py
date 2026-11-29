@@ -18,10 +18,10 @@ class HooksFile(HookCase):
             hooks = json.load(fh)["hooks"]
         config = hooks["ConfigChange"][0]
         self.assertNotIn("policy_settings", config["matcher"])
-        self.assertTrue(config["hooks"][0]["command"].endswith("guard.py\" config"))
+        self.assertTrue(config["hooks"][0]["command"].endswith("guard.py\" config || exit 2"))
         skill = hooks["PreSkillShellCommand"][0]
         self.assertEqual(skill["matcher"], "Bash|PowerShell")
-        self.assertTrue(skill["hooks"][0]["command"].endswith("guard.py\" skillshell"))
+        self.assertTrue(skill["hooks"][0]["command"].endswith("guard.py\" skillshell || exit 2"))
         for event in ("ConfigChange", "PreSkillShellCommand"):
             self.assertTrue(hooks[event][0]["hooks"][0]["command"].startswith("python3 -I -S "))
 
