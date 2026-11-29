@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.2.0 (unreleased)
+
+- Messages: every refusal or question starts with `checkrein <RULE> (<level>):`, then a `Next:` line with what to do
+  (unless the reason already says it) and a `More: /checkrein:config explain <RULE>` line.
+- First run: until you run `/checkrein:config`, a session starts with one line saying checkrein is on, with which
+  preset, and how to set it up. After that, skills and plugins not yet in the ledger are noted at most once a day.
+- Vet output leads with the verdict, the item and where it came from, then a one-line summary, the findings, and the
+  next step. A vet that fails says `Nothing was installed.` The `--json` output is unchanged.
+- Drift: a plugin whose marketplace moved it to a new version since you approved it is reported as updated, with
+  both versions, apart from items changed on disk. Approvals now record plugin versions.
+- SLF02 (ConfigChange): a settings file that changes mid-session so that checkrein or all hooks are off is blocked
+  for that session; the change applies from the next session. Policy settings are never blocked.
+- SKL06 (PreSkillShellCommand): a skill's injected shell commands do not run when the skill changed since approval
+  (standard), or also when it was never recorded (strict). Off in relaxed.
+- Behaviour evals in `evals/` for the skills and hooks (`claude plugin eval . --allow-tools Bash Write`).
+- The PreToolUse matcher stays `*`, with the reason and measured latency in the README.
+- Tested with Claude Code 2.1.332.
+
+## 0.1.0 (released 2026-11-25)
 
 First release.
 

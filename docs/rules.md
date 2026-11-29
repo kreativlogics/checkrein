@@ -1,7 +1,8 @@
 # checkrein rules
 
 Each rule has a level: `off`, `ask` (Claude Code asks you first) or `deny` (the call is blocked and Claude is told why).
-SKL05 is a report, not a gate, so its levels are `off` and `report`.
+SKL05 is a report, not a gate, so its levels are `off` and `report`. SKL06 and SLF02 run on hook events where Claude
+Code can't ask, so they have no `ask`: SLF02 is `off` or `deny`, SKL06 is `off`, `changed` or `deny`.
 
 | Rule | relaxed | standard | strict |
 |---|---|---|---|
@@ -19,9 +20,15 @@ SKL05 is a report, not a gate, so its levels are `off` and `report`.
 | [SKL03](#skl03) Third-party skill installers | ask | deny | deny |
 | [SKL04](#skl04) Gate decisions need a person | ask | ask | ask |
 | [SKL05](#skl05) Drift report at session start | report | report | report |
+| [SKL06](#skl06) Shell commands of skills changed or never recorded | off | changed | deny |
 | [SLF01](#slf01) Changes to checkrein itself | deny | deny | deny |
+| [SLF02](#slf02) Settings changes that turn checkrein or hooks off | deny | deny | deny |
 | [MCP01](#mcp01) MCP tools that write elsewhere | off | off | ask |
 | [MCP02](#mcp02) Secret in an outbound MCP call | deny | deny | deny |
+
+**Messages.** A deny or ask gives one line per rule that matched (`checkrein GIT01 (deny): what and why`), then a
+`Next:` line with what to do instead when that line does not already say it, then `More: /checkrein:config explain
+<the first rule>`.
 
 **Unattended runs.** In the `dontAsk` and `bypassPermissions` permission modes nobody can answer a question, so every
 `ask` becomes `deny`.
@@ -181,9 +188,31 @@ SLF01: `npx @anthropic-ai/claude-code …` is checked as `claude …`.
 At session start, lists skills and plugins that changed since they were approved, were never vetted, or were approved
 but are no longer installed. Skill folders nested in the project (`packages/app/.claude/skills`) are listed too; the
 search skips `node_modules` and `.git` and stops 8 folders deep or after 20,000 folders. If the copy Claude Code
-downloaded differs from what was vetted, it is listed under changed at every session start until you vet and approve
-that content. Nothing is blocked. Turn it off with `rules.SKL05 off`. Run `/checkrein:status` to review or adopt what is
+downloaded differs from what was vetted, it is listed at every session start until you vet and approve that content:
+as **updated by their marketplace** (`plugin:foo@market (1.2.0 to 1.3.0)`) when its version differs from the version
+you vetted, and as **changed on disk** when the version is the same or the files changed after Claude Code downloaded
+them. Nothing is blocked. Turn it off with `rules.SKL05 off`. Run `/checkrein:status` to review or adopt what is
 already installed.
+
+## SKL06
+
+A skill can run shell commands as it loads (`` !`command` `` in its SKILL.md). Claude Code 2.1.332 asks hooks first
+(the `PreSkillShellCommand` event), and checkrein looks the skill up in the install ledger:
+
+- **changed since you approved it** (files differ from the ledger's hash, or a plugin's installed copy differs from
+  what was vetted): denied at `changed` and `deny`;
+- **never recorded** (installed, but not in the ledger, or no ledger yet): denied at `deny` only.
+
+The message names the skill: `checkrein SKL06 (deny): The skill "foo" changed since you approved it, so its shell
+command does not run. Re-vet it with /checkrein:status.` The rest of the skill still loads; only its injected shell
+command is refused. Claude Code treats `ask` like `deny` on this event, so there is no `ask` level.
+
+The skill is found from the event's `command_name` and `command_source`: a user skill is `skill:user:<name>` (in
+`~/.claude/skills/<name>`), a project skill `skill:project:<name>`, a plugin skill `plugin:<plugin>@<marketplace>`
+(the copy named in Claude Code's `installed_plugins.json`, else the plugin cache). When it can't be mapped (another
+source, a command file instead of a skill, a skill folder named differently from the skill, a plugin name offered by
+two marketplaces), the command runs; see [limits](limits.md). checkrein's own skills always pass. An unreadable
+ledger denies at `changed` and `deny`.
 
 ## SLF01
 
@@ -239,6 +268,20 @@ plainly, `python3 <plugin>/scripts/<tool>.py ...`: interpreter options (`-c`, `-
 asks (SKL04 for skillgate), since that folder's config could name any scanner.
 
 If you develop checkrein from its installed folder, turn this rule off in your own config.
+
+## SLF02
+
+Claude Code tells hooks when a settings file changes during a session (the `ConfigChange` event, with the file's
+source and path but not its content). checkrein reads the file as it is now, and when it sets checkrein (from its
+own marketplace) to anything but `true` in `enabledPlugins`, or sets `disableAllHooks`, it blocks the change. A block
+means the new settings are not applied to the running session: checkrein stays on until the session ends, and the
+change applies from the next session. This holds for anyone's edit, yours too. Claude Code discards messages from this hook, so you are not shown a line;
+the block is only noted in the debug log. If a settings change does not take effect, it applies from your next session.
+
+User, project and local settings are checked. Policy (managed) settings are never blocked: Claude Code ignores a
+block there. A missing file, or one that is not valid JSON, is let through: Claude Code can't apply it either. SLF01
+already stops the agent writing such a change; SLF02 covers changes made outside the agent's tool calls (another
+program, a git checkout, your editor) while a session runs.
 
 ## MCP01
 

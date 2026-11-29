@@ -51,7 +51,7 @@ DESCRIPTIONS = {
     "version": "Config format version. Leave at 1.",
     "preset": "relaxed, standard or strict. Sets every rule's level; rules below it override single rules.",
     "fail_mode": "What happens if checkrein itself fails: ask, deny or allow. A project can only make it stricter.",
-    "rules": "Per-rule levels, e.g. {\"GIT06\": \"ask\"}. Levels are off, ask or deny (SKL05: off or report).",
+    "rules": "Per-rule levels, e.g. {\"GIT06\": \"ask\"}. Levels are off, ask or deny (SKL05: off or report; SKL06: off, changed or deny; SLF02: off or deny).",
     "protected_branches": "Branches a force push is always denied on. Globs allowed (release/*). Lists from every layer add up.",
     "extra_skill_roots": "More folders treated as skill folders by the install gate.",
     "extra_installers": "More package names treated as skill installers by SKL03.",
@@ -73,7 +73,7 @@ CONFIG_MAX_BYTES = 256 * 1024
 
 
 PROJECT_IGNORED_NOTE = ("The project config (.checkrein/config.json) is invalid, so all of it is ignored; your own "
-                        "config and the defaults apply. Run /checkrein:config doctor to see what is wrong.")
+                        "config and the defaults apply. Run /checkrein:status doctor to see what is wrong.")
 
 
 class ConfigError(Exception):

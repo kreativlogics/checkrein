@@ -873,3 +873,87 @@ def _git_read_only(cmd):
             if a.startswith("-") and not a.startswith("--") and "O" in shell.short_flags(a, "efABCm"):
                 return False
     return True
+
+
+# SLF02: the ConfigChange hook. Claude Code says which settings file changed (source, file_path) but not what
+# changed, so the file is read as it is now.
+SETTINGS_MAX_BYTES = 4 * 1024 * 1024
+# Sources whose change checkrein judges. policy_settings is never blocked (Claude Code ignores a block there), and
+# skills changes are not settings.
+CONFIG_SOURCES = ("user_settings", "project_settings", "local_settings")
+
+
+class _Own(object):
+    """The little of a Ctx that own_marketplaces needs."""
+
+    def __init__(self, plugin_root, data_dir):
+        self.plugin_root = plugin_root
+        self.data_dir = data_dir
+
+
+def settings_path(source, home, project_dir):
+    """The settings file a ConfigChange source names, when the event gives no file_path."""
+    if source == "user_settings":
+        return os.path.join(claude_dir(home), "settings.json")
+    if source == "project_settings" and project_dir:
+        return os.path.join(project_dir, ".claude", "settings.json")
+    if source == "local_settings" and project_dir:
+        return os.path.join(project_dir, ".claude", "settings.local.json")
+    return None
+
+
+def config_change(payload, home, project_dir, plugin_root, data_dir):
+    """What a changed settings file now turns off: [] or a list of ("checkrein" | "hooks", key).
+
+    A file that is missing, unreadable or not strict JSON turns nothing off here: Claude Code can't apply it either.
+    """
+    source = payload.get("source")
+    if source not in CONFIG_SOURCES:
+        return [], None
+    path = payload.get("file_path")
+    if not isinstance(path, str) or not path.strip():
+        path = settings_path(source, home, project_dir)
+    if not path:
+        return [], None
+    try:
+        text = ledger.read_regular(path, SETTINGS_MAX_BYTES)
+    except (OSError, ValueError):
+        return [], path
+    data = _load(text)
+    if not isinstance(data, dict):
+        return [], path
+    off = []
+    own = own_marketplaces(_Own(plugin_root, data_dir))
+    plugins = data.get("enabledPlugins")
+    if isinstance(plugins, dict):
+        for spec, value in plugins.items():
+            if not isinstance(spec, str) or not is_checkrein(spec) or value is True:
+                continue
+            market = spec.partition("@")[2]
+            if not market or market in own:
+                off.append(("checkrein", "enabledPlugins"))
+                break
+    if data.get("disableAllHooks", False) not in (False, None):
+        off.append(("hooks", "disableAllHooks"))
+    return off, path
+
+
+def config_messages(off, path, home):
+    """(reason for Claude, systemMessage for the person) for a blocked settings change."""
+    shown = _home_path(path, home)
+    what = " and ".join("checkrein (%s)" % key if kind == "checkrein" else "all hooks (%s)" % key
+                        for kind, key in off)
+    short = "checkrein" if all(kind == "checkrein" for kind, _ in off) else (
+        "all hooks" if all(kind == "hooks" for kind, _ in off) else "checkrein and all hooks")
+    reason = ("checkrein SLF02 (deny): %s now turns off %s, so the change is not applied to this session. If the "
+              "user means it, it applies from their next session; they change it themselves in /plugin or the "
+              "settings file.\nMore: /checkrein:config explain SLF02" % (shown, what))
+    message = ("checkrein SLF02: %s now turns off %s. This session keeps checkrein on. If you made this change, it "
+               "applies from your next session; if you did not, look at the file." % (shown, short))
+    return reason, message
+
+
+def _home_path(path, home):
+    if home and path.startswith(home.rstrip(os.sep) + os.sep):
+        return "~" + path[len(home.rstrip(os.sep)):]
+    return path

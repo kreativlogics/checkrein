@@ -24,8 +24,40 @@ class Decision(object):
                 lines.append("checkrein %s (%s): %s" % (hit.rule, level, hit.reason))
         if unattended and any(h.level == "ask" for h in self.hits):
             lines.append("No one can confirm in this permission mode, so this is denied.")
-        lines.append("Rules and levels: /checkrein:config explain <rule>.")
+        lines.extend(hint_lines(self.hits))
         return "\n".join(lines)
+
+
+LIMITS_URL = "https://github.com/kreativlogics/checkrein/blob/master/docs/limits.md"
+_NEXT = None
+
+
+def _next_texts():
+    """Each rule's next step, from rules.json ("next"). Read once per process."""
+    global _NEXT
+    if _NEXT is None:
+        from .. import cfg
+        try:
+            _NEXT = {rid: spec.get("next") for rid, spec in cfg.load_registry()["rules"].items()}
+        except Exception:  # noqa: BLE001 - the hint is help text; a decision never depends on it.
+            _NEXT = {}
+    return _NEXT
+
+
+def hint_lines(hits):
+    """The Next: and More: lines under the hit lines. Both name the first hit that has a rule.
+
+    A Next: line is added only when that hit's own reason does not already say what to do.
+    """
+    first = next((h for h in hits if h.rule), None)
+    if first is None:
+        return ["More: %s" % LIMITS_URL]
+    lines = []
+    step = _next_texts().get(first.rule)
+    if step and "/checkrein:" not in first.reason and "Next:" not in first.reason:
+        lines.append("Next: %s" % step)
+    lines.append("More: /checkrein:config explain %s" % first.rule)
+    return lines
 
 
 _WIDE_BRACES = ("A word in the command has too many expansions (its {a,b} groups make more than %d words), so "

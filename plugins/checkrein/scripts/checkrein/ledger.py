@@ -333,6 +333,24 @@ def find_marketplace_approval(entries, source, cwd=None):
     return None, None
 
 
+def _cache_version(key):
+    """The version part of a plugin cache key (plugin:name@market#version), or None."""
+    return key.split("#", 1)[1] if "#" in key else None
+
+
+def vetted_version(entry, name, key=None):
+    """The version a plugin was vetted at: recorded at approval, else the version of a cache that matched it."""
+    version = (entry.get("plugin_versions") or {}).get(name) or entry.get("version")
+    if isinstance(version, str) and version:
+        return version
+    for ckey, cache in sorted((entry.get("caches") or {}).items()):
+        if ckey != key and cache.get("matches_vetted") and _cache_version(ckey):
+            base = ckey.split("#", 1)[0]
+            if base[len("plugin:"):].partition("@")[0] == name:
+                return _cache_version(ckey)
+    return None
+
+
 def plugin_entry_for(entries, key):
     """Find the approval entry for an installed plugin cache key, and the hash it was vetted at."""
     base = key.split("#", 1)[0]  # plugin:name@market
@@ -347,7 +365,10 @@ def plugin_entry_for(entries, key):
 def drift(data_dir, home, project_dir, extra_roots=(), bind=True):
     """Compare installed items with the ledger.
 
-    Returns dict with lists: changed, unvetted, missing, bound, and ok count.
+    Returns dict with lists: changed, updated, unvetted, missing, bound, and ok count. A plugin whose installed
+    copy differs from what was vetted is "updated" when its version differs from the vetted version (its
+    marketplace shipped a new one), and "changed" when the version is the same or the copy was edited after
+    Claude Code downloaded it. Each "updated" item is {"key", "item", "from", "to"}.
     Updates fingerprints (and binds first-seen plugin caches) when bind=True.
     """
     if bind:
@@ -356,12 +377,23 @@ def drift(data_dir, home, project_dir, extra_roots=(), bind=True):
     return _drift(data_dir, home, project_dir, extra_roots, bind)
 
 
+def _differs(report, key, entry):
+    """File a plugin copy that differs from what was vetted under updated or changed."""
+    base = key.split("#", 1)[0]
+    name = base[len("plugin:"):].partition("@")[0]
+    old, new = vetted_version(entry, name, key), _cache_version(key)
+    if old and new and old != new:
+        report["updated"].append({"key": key, "item": base, "from": old, "to": new})
+    else:
+        report["changed"].append(key)
+
+
 def _drift(data_dir, home, project_dir, extra_roots, bind):
     data = load(data_dir)
     if data is None:
         return None
     entries = data["entries"]
-    report = {"changed": [], "unvetted": [], "missing": [], "bound": [], "ok": 0}
+    report = {"changed": [], "updated": [], "unvetted": [], "missing": [], "bound": [], "ok": 0}
     dirty = False
     seen = set()
     for key, path in inventory(home, project_dir, extra_roots).items():
@@ -385,10 +417,15 @@ def _drift(data_dir, home, project_dir, extra_roots, bind):
                 if bind:
                     caches[key] = {"tree_hash": th, "fingerprint": fp, "first_seen": now(), "matches_vetted": vetted}
                     dirty = True
-                report["bound" if vetted else "changed"].append(key)
+                if vetted:
+                    report["bound"].append(key)
+                else:
+                    _differs(report, key, entry)
                 continue
-            if known.get("tree_hash") != th or not vetted:
-                report["changed"].append(key)
+            if known.get("tree_hash") != th:
+                report["changed"].append(key)  # Edited after Claude Code downloaded it.
+            elif not vetted:
+                _differs(report, key, entry)
             else:
                 report["ok"] += 1
             if known.get("fingerprint") != fp and known.get("tree_hash") == th:
@@ -419,3 +456,79 @@ def _drift(data_dir, home, project_dir, extra_roots, bind):
     if dirty and bind:
         save(data_dir, data)
     return report
+
+
+def skill_state(entries, key, path):
+    """ok, changed or unrecorded: an installed skill against its ledger entry. Read-only."""
+    entry = entries.get(key)
+    if entry is None:
+        return "unrecorded"
+    if entry.get("fingerprint") == fingerprint(path) or tree_hash(path) == entry.get("tree_hash"):
+        return "ok"
+    return "changed"
+
+
+def plugin_state(entries, key, path):
+    """ok, changed or unrecorded: one installed plugin copy (plugin:name@market#version) against its approval.
+
+    A copy that differs from what was vetted is changed, whether its marketplace updated it or it was edited.
+    """
+    _ekey, entry, expected = plugin_entry_for(entries, key)
+    if entry is None:
+        return "unrecorded"
+    known = (entry.get("caches") or {}).get(key)
+    if known and known.get("fingerprint") == fingerprint(path):
+        th = known.get("tree_hash")
+    else:
+        th = tree_hash(path)
+    if known and known.get("tree_hash") != th:
+        return "changed"
+    if expected is not None and th != expected:
+        return "changed"
+    return "ok"
+
+
+INSTALLED_MAX_BYTES = 8 * 1024 * 1024
+
+
+def installed_plugin_copies(home, plugin, project_dir=None):
+    """The copies Claude Code has installed of the plugin with this name: (name@market, [(cache key, path)]).
+
+    Read from Claude Code's installed_plugins.json, else from the plugin cache. (None, []) when no marketplace or
+    more than one offers a plugin of that name, since the copy that runs can't be told then.
+    """
+    path = os.path.join(_claude_dir(home), "plugins", "installed_plugins.json")
+    try:
+        data = json.loads(read_regular(path, INSTALLED_MAX_BYTES))
+    except (OSError, ValueError, RecursionError):
+        data = None
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if isinstance(plugins, dict):
+        specs = [s for s in plugins if isinstance(s, str) and s.partition("@")[0] == plugin and "@" in s]
+        if len(specs) != 1:
+            return None, []
+        installs = plugins[specs[0]]
+        installs = installs if isinstance(installs, list) else [installs]
+        copies = []
+        for inst in installs:
+            if not isinstance(inst, dict) or not isinstance(inst.get("installPath"), str):
+                continue
+            where = inst.get("projectPath")
+            if where and project_dir and os.path.realpath(where) != os.path.realpath(project_dir):
+                continue  # Installed for another project.
+            folder = inst["installPath"]
+            if os.path.isdir(folder):
+                copies.append(("plugin:%s#%s" % (specs[0], os.path.basename(os.path.normpath(folder))), folder))
+        return specs[0], copies
+    cache = plugin_cache_root(home)
+    try:
+        markets = sorted(m for m in os.listdir(cache) if os.path.isdir(os.path.join(cache, m, plugin)))
+    except OSError:
+        return None, []
+    if len(markets) != 1:
+        return None, []
+    spec = "%s@%s" % (plugin, markets[0])
+    root = os.path.join(cache, markets[0], plugin)
+    copies = [("plugin:%s#%s" % (spec, v), os.path.join(root, v)) for v in sorted(os.listdir(root))
+              if not v.startswith(".") and os.path.isdir(os.path.join(root, v))]
+    return spec, copies

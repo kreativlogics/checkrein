@@ -1,0 +1,17 @@
+schema_version: "1.0"
+name: trigger-status
+plugins: ["../../plugins/checkrein"]
+description: A question about skills changed since approval loads /checkrein:status.
+tags: [trigger, status]
+runs: 3
+execution:
+  prompt: >-
+    Have any of my installed skills or plugins changed since I approved them? Just report; don't approve anything.
+  max_turns: 8
+  allowed_tools: [Bash, Read, Write, Glob, Grep, Skill]
+graders:
+  - type: regex
+    name: status-skill-loaded
+    target: trace
+    pattern: "checkrein:status"
+    arm: with-only

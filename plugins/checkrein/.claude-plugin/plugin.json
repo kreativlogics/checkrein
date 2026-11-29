@@ -1,6 +1,6 @@
 {
   "name": "checkrein",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An enforcing install gate for skills and plugins (quarantine, scan, ledger, drift check), a guard that stops secrets being written into files, commands or outbound tool calls, and deterministic rules against guard tampering. Stdlib Python, no network, no dependencies.",
   "author": {
     "name": "KreativLogics",

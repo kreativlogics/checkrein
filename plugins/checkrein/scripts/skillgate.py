@@ -71,7 +71,10 @@ def _clean_quarantine(data):
 
 def cmd_vet(args):
     home, data, project = _paths(args)
-    os.makedirs(gate.quarantine_dir(data), exist_ok=True)
+    try:
+        os.makedirs(gate.quarantine_dir(data), exist_ok=True)
+    except OSError as exc:
+        sys.exit("Error: checkrein's data folder is not writable (%s).\n%s" % (exc, NOTHING_INSTALLED))
     _clean_quarantine(data)
     eff = cfg.resolve(data, project)
     scanner = None if args.no_scanner else (eff.get("scanner") or {})
@@ -79,7 +82,7 @@ def cmd_vet(args):
         report = gate.vet(args.source, data, scanner_command=scanner.get("command") if scanner else None,
                           name=args.name, scanner_env=(scanner or {}).get("env") or ())
     except (ValueError, RuntimeError, OSError) as exc:
-        sys.exit("Error: %s" % exc)
+        sys.exit("Error: %s\n%s" % (exc, NOTHING_INSTALLED))
     if args.json:
         print(json.dumps(report, indent=2))
         return
@@ -90,43 +93,77 @@ def cmd_vet(args):
     _print_report(report, eff)
 
 
+NEXT_STEP = {
+    "PASS": "Next: approve to install, or leave it.",
+    "REVIEW": "Next: read the findings; approve only if you accept them (the agent adds --override and checkrein "
+              "asks you).",
+    "BLOCK": "Next: do not install. To install anyway, say so; the agent adds --override and checkrein asks you.",
+}
+NOTHING_INSTALLED = "Nothing was installed."
+
+
+def _plural(n, word):
+    return "%d %s%s" % (n, word, "" if n == 1 else "s")
+
+
+def _finding_summary(findings):
+    """'No findings', '2 high findings' or '3 findings (2 high, 1 low)'."""
+    if not findings:
+        return "No findings"
+    counts = [(sev, sum(1 for f in findings if f["severity"] == sev)) for sev in reversed(gate.SEVERITIES)]
+    counts = [(sev, n) for sev, n in counts if n]
+    if len(counts) == 1:
+        return "%d %s finding%s" % (counts[0][1], counts[0][0], "" if counts[0][1] == 1 else "s")
+    return "%s (%s)" % (_plural(len(findings), "finding"), ", ".join("%d %s" % (n, sev) for sev, n in counts))
+
+
+def _scanner_summary(sc):
+    status = sc.get("status")
+    if status == "none":
+        return "built-in checks only (no scanner configured, so the best possible verdict is REVIEW)"
+    if status == "unavailable":
+        return "built-in checks only (the configured scanner was not found: %s)" % sc.get("detail")
+    if status == "error":
+        return "built-in checks only (the scanner failed: %s)" % sc.get("detail")
+    if status == "clean":
+        return "built-in checks and the scanner (it reported nothing)"
+    if status == "findings":
+        return "built-in checks and the scanner (it reported %s; see %s)" % (
+            sc.get("findings") or "findings", sc.get("report") or sc.get("log"))
+    return "built-in checks; scanner status %s" % status
+
+
 def _print_report(r, eff):
-    print("Verdict: %s" % r["verdict"])
-    print("Name: %s (%s), %d files" % (r["name"], r["kind"], r["files"]))
+    """Verdict first, then the count and what checked it, the findings, and the next step."""
     origin = r["origin"]
-    print("Source: %s%s" % (origin["source"], " @ %s" % origin["commit"][:12] if origin.get("commit") else ""))
+    where = "%s%s" % (origin["source"], " @ %s" % origin["commit"][:12] if origin.get("commit") else "")
+    if r["kind"] == "unknown":
+        print("NOT A PACKAGE  %s from %s" % (r["name"], where))
+    else:
+        print("%s  %s (%s, %s) from %s" % (r["verdict"], r["name"], r["kind"], _plural(r["files"], "file"), where))
+    findings = r["findings"]
+    print("%s, %s" % (_finding_summary(findings), _scanner_summary(r["scanner"])))
     if r.get("scanned") and r["scanned"] != ["."]:
         print("Scanned: %s (what Claude Code installs; other files in the repository are not vetted)"
               % ", ".join(r["scanned"]))
-    sc = r["scanner"]
-    labels = {"none": "no scanner configured (verdict can be at best REVIEW)",
-              "unavailable": "configured scanner not found: %s" % sc.get("detail"),
-              "error": "scanner failed: %s" % sc.get("detail"),
-              "clean": "scanner reported nothing",
-              "findings": "scanner reported findings (%s); see %s" % (
-                  sc.get("findings") or "count unknown", sc.get("report") or sc.get("log"))}
-    print("Scanner: %s" % labels.get(sc.get("status"), sc.get("status")))
-    findings = r["findings"]
-    if findings:
-        print("Static findings:")
-        for f in findings[:40]:
-            loc = "%s:%d" % (f["path"], f["line"]) if f["line"] else f["path"]
-            print("  [%s] %s %s: %s" % (f["severity"], f["rule"], loc, f["message"]))
-        if len(findings) > 40:
-            print("  ... and %d more (use --json)" % (len(findings) - 40))
-    else:
-        print("Static findings: none")
     if r["kind"] in ("plugin", "marketplace"):
         print("Plugins covered: %s" % (", ".join(p for p in r.get("marketplace_plugins") or [] if p) or r["name"]))
         if r.get("external_plugins"):
             print("Not covered (their code lives elsewhere): %s" % ", ".join(r["external_plugins"]))
-    print("Quarantine id: %s" % r["id"])
-    if r["verdict"] == "PASS":
-        print("Next: skillgate approve %s" % r["id"])
-    elif r["kind"] != "unknown":
-        print("Next: read the findings. To install anyway: skillgate approve %s --override" % r["id"])
+    if findings:
+        print("")
+        rule_width = max(len(f["rule"]) for f in findings[:40])
+        for f in findings[:40]:
+            loc = "%s:%d" % (f["path"], f["line"]) if f["line"] else f["path"]
+            print("%-6s  %-*s  %s  %s" % (f["severity"], rule_width, f["rule"], loc, f["message"]))
+        if len(findings) > 40:
+            print("... and %d more (use --json)" % (len(findings) - 40))
+    print("")
+    if r["kind"] == "unknown":
+        print("This is not a skill, plugin or marketplace; there is nothing to install. " + NOTHING_INSTALLED)
     else:
-        print("This is not a skill, plugin or marketplace; nothing to install.")
+        print(NEXT_STEP.get(r["verdict"], NEXT_STEP["REVIEW"]))
+    print("Quarantine id %s" % r["id"])
 
 
 def _entry_from_report(r, approved_override):
@@ -179,8 +216,12 @@ def cmd_approve(args):
         entry["name"] = r["marketplace"]
         entry["plugins"] = [p for p in r.get("marketplace_plugins") or [] if p]
         entry["plugin_hashes"] = r.get("plugin_hashes") or {}
+        entry["plugin_versions"] = _marketplace_versions(subject, entry["plugins"])
         key = "marketplace:%s" % r["marketplace"]
     else:
+        version = _version_of(gate.plugin_meta(subject)[1])
+        if version:
+            entry["version"] = version
         # A plugin approval covers installs from one named marketplace only, so the same name offered by another
         # marketplace is not trusted by accident.
         market = args.marketplace
@@ -203,6 +244,33 @@ def cmd_approve(args):
         print("Now run:\n  claude plugin install %s@%s" % (r["name"], entry["marketplace"]))
     print("Claude Code downloads the plugin again when installing. The next session start compares that copy "
           "with what was vetted and reports a difference.")
+
+
+def _version_of(meta):
+    version = meta.get("version") if isinstance(meta, dict) else None
+    return version if isinstance(version, str) and version.strip() else None
+
+
+def _marketplace_versions(subject, names):
+    """The version of each covered plugin as vetted: its plugin.json, else its marketplace entry."""
+    _file, meta = gate.plugin_meta(subject)
+    try:
+        with open(os.path.join(subject, ".claude-plugin", "marketplace.json")) as fh:
+            meta = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    versions = {}
+    for p in (meta.get("plugins") if isinstance(meta, dict) else None) or []:
+        if not isinstance(p, dict) or p.get("name") not in names:
+            continue
+        version = None
+        src = p.get("source")
+        if isinstance(src, str) and src.startswith("."):
+            version = _version_of(gate.plugin_meta(os.path.join(subject, src))[1])
+        version = version or _version_of(p)
+        if version:
+            versions[p["name"]] = version
+    return versions
 
 
 def _install_skill(args, home, data, project, r, subject, led, entry):
@@ -251,7 +319,8 @@ def cmd_audit(args):
         sys.exit("Error: %s" % exc)
     if report is None:
         items = ledger.inventory(home, project, eff.get("extra_skill_roots") or [])
-        report = {"ledger": False, "unvetted": sorted(items), "changed": [], "missing": [], "bound": [], "ok": 0}
+        report = {"ledger": False, "unvetted": sorted(items), "changed": [], "updated": [], "missing": [],
+                  "bound": [], "ok": 0}
     else:
         report["ledger"] = True
     if args.json:
@@ -259,7 +328,11 @@ def cmd_audit(args):
         return
     if not report["ledger"]:
         print("No ledger yet.")
-    for label, key in (("Changed since approval", "changed"), ("Never vetted", "unvetted"),
+    if report.get("updated"):
+        print("Updated by their marketplace since you vetted them (re-vet):")
+        for item in report["updated"]:
+            print("  %s (%s to %s)" % (item["item"], item["from"], item["to"]))
+    for label, key in (("Changed on disk since approval", "changed"), ("Never vetted", "unvetted"),
                        ("Newly installed plugin code (first look)", "bound"),
                        ("Approved but not installed", "missing")):
         if report[key]:
@@ -267,7 +340,7 @@ def cmd_audit(args):
             for item in report[key]:
                 print("  %s" % item)
     print("Unchanged: %d" % report["ok"])
-    if report["changed"] or report["unvetted"]:
+    if report["changed"] or report.get("updated") or report["unvetted"]:
         print("Review an item: skillgate vet <its folder>. Record it as trusted: skillgate adopt <key>.")
 
 

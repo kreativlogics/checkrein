@@ -3,6 +3,9 @@
 
   guard.py pre      PreToolUse: decide allow (no output), ask or deny.
   guard.py session  SessionStart: config notes and the skill/plugin drift report.
+  guard.py config   ConfigChange: block a settings change that turns checkrein or all hooks off (SLF02).
+  guard.py skillshell  PreSkillShellCommand: deny a skill's shell command when the skill changed since
+                    approval or was never recorded (SKL06).
 
 Reads the hook payload as JSON on stdin. Stdlib only, Python 3.9+.
 """
@@ -64,7 +67,7 @@ def _fail(payload, message):
     mode = _fail_mode(payload)
     if mode == "allow":
         return
-    _pre_output(mode, "checkrein could not check this call: %s Fix it with /checkrein:config doctor. "
+    _pre_output(mode, "checkrein could not check this call: %s Fix it with /checkrein:status doctor. "
                       "(fail_mode is %s.)" % (message, mode))
 
 
@@ -170,13 +173,87 @@ def pre(payload):
         if _FAIL_ORDER.index(mode) > _FAIL_ORDER.index(level if level in _FAIL_ORDER else "allow"):
             level = mode
         reason = (reason + "\n" if reason else "") + (
-            "checkrein could not finish every check (%s). Fix it with /checkrein:config doctor. (fail_mode is %s.)"
+            "checkrein could not finish every check (%s). Fix it with /checkrein:status doctor. (fail_mode is %s.)"
             % ("; ".join(decision.errors), mode))
     if level not in ("ask", "deny"):
         return
     if eff.project_error:
         reason += "\n" + cfg.PROJECT_IGNORED_NOTE
     _pre_output(level, reason)
+
+
+def _config_output(reason, message):
+    _emit({"decision": "block", "reason": reason, "systemMessage": message})
+
+
+def config(payload):
+    """ConfigChange: a settings file changed. Block the change for this session when it turns checkrein or every
+    hook off (SLF02). The event gives no content, so the file is read; policy settings are never blocked."""
+    from checkrein import cfg, context
+    from checkrein.rules import slf
+
+    if not isinstance(payload, dict) or payload.get("source") not in slf.CONFIG_SOURCES:
+        return
+    home = os.path.expanduser("~")
+    data_dir = context.default_data_dir(home)
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+    try:
+        level = cfg.resolve(data_dir, project).level("SLF02")
+    except cfg.ConfigError:
+        level = "deny"  # The check below needs no config, and a broken config must not switch it off.
+    if level == "off":
+        return
+    off, path = slf.config_change(payload, home, project, PLUGIN_ROOT, data_dir)
+    if off:
+        _config_output(*slf.config_messages(off, path, home))
+
+
+def _config_failed(payload, message):
+    """The ConfigChange check failed: fail_mode decides. ask can't be answered here, so it blocks like deny."""
+    if (payload or {}).get("source") not in ("user_settings", "project_settings", "local_settings"):
+        return  # policy_settings (a block is ignored there) and anything else checkrein does not judge.
+    mode = _fail_mode(payload)
+    if mode == "allow":
+        return
+    _config_output("checkrein SLF02 (deny): checkrein could not check this settings change (%s), so it is not "
+                   "applied to this session. (fail_mode is %s.)" % (message, mode),
+                   "checkrein could not check a settings change (%s); it applies from your next session. "
+                   "Run /checkrein:status doctor." % message)
+
+
+def skillshell(payload):
+    """PreSkillShellCommand: a skill's injected shell command is about to run. Deny it when the skill changed
+    since approval, or was never recorded (SKL06). ask is treated as deny on this event, so there is no ask."""
+    from checkrein import cfg, context
+    from checkrein.rules import hint_lines, skl
+    from checkrein.context import Hit
+
+    if not isinstance(payload, dict):
+        return _skillshell_failed(payload, "the hook input was not an object.")
+    home = os.path.expanduser("~")
+    data_dir = context.default_data_dir(home)
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+    try:
+        level = cfg.resolve(data_dir, project).level("SKL06")
+    except cfg.ConfigError as exc:
+        return _skillshell_failed(payload, "%s" % exc)
+    reason = skl.skill_shell(payload, level, home, data_dir, project)
+    if reason:
+        hit = Hit("SKL06", reason, level="deny")
+        _skill_output("\n".join(["checkrein SKL06 (deny): %s" % reason] + hint_lines([hit])))
+
+
+def _skill_output(reason):
+    _pre_output("deny", reason)
+
+
+def _skillshell_failed(payload, message):
+    """The SKL06 check failed: fail_mode decides; ask is treated as deny on this event."""
+    mode = _fail_mode(payload if isinstance(payload, dict) else {})
+    if mode == "allow":
+        return
+    _skill_output("checkrein could not check this skill's shell command: %s Fix it with /checkrein:status doctor. "
+                  "(fail_mode is %s.)" % (message, mode))
 
 
 def session(payload):
@@ -189,10 +266,14 @@ def session(payload):
     try:
         eff = cfg.resolve(data_dir, project)
     except cfg.ConfigError as exc:
-        _emit({"systemMessage": "checkrein: config problem: %s Run /checkrein:config doctor." % exc})
+        _emit({"systemMessage": "checkrein: config problem: %s Run /checkrein:status doctor." % exc})
         return
     lines.extend("checkrein: %s" % n for n in eff.notes)
-    if eff.level("SKL05") == "report":
+    configured = _has_user_config(data_dir)
+    if not configured and not os.path.lexists(ledger.ledger_path(data_dir)):
+        # First runs: one sentence and one next step. The count of unrecorded items waits for /checkrein:status.
+        lines.append(FIRST_RUN % eff.get("preset", "standard"))
+    elif eff.level("SKL05") == "report":
         lines.extend(_drift_lines(ledger, data_dir, home, project, eff))
     if not lines:
         return
@@ -203,21 +284,60 @@ def session(payload):
            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
 
 
+FIRST_RUN = "checkrein is on with the %s preset; run /checkrein:config to set it up."
+UNRECORDED = "checkrein: %d %s not in the ledger yet. /checkrein:status reviews them."
+# Holds the time the "not in the ledger yet" line was last shown, so it shows at most once a day.
+UNRECORDED_STAMP = "unrecorded-note.stamp"
+DAY = 24 * 3600
+
+
+def _has_user_config(data_dir):
+    return bool(data_dir) and os.path.lexists(os.path.join(data_dir, "config.json"))
+
+
+def _once_a_day(data_dir, name):
+    """True when the note called name was not shown in the last day; records that it is shown now."""
+    import time
+    path = os.path.join(data_dir, name)
+    now = time.time()
+    try:
+        if now - os.lstat(path).st_mtime < DAY:
+            return False
+    except OSError:
+        pass
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write("%d\n" % now)
+        os.utime(path, (now, now))
+    except OSError:
+        pass  # Can't record it: the note then shows every session, which is the old behaviour.
+    return True
+
+
+def updated_label(item):
+    return "%s (%s to %s)" % (item["item"], item["from"], item["to"])
+
+
 def _drift_lines(ledger, data_dir, home, project, eff):
     try:
         report = ledger.drift(data_dir, home, project, eff.get("extra_skill_roots") or [])
     except ledger.LedgerError as exc:
         return ["checkrein: %s Plugin installs are refused until it is fixed." % exc]
     if report is None:
+        if not _once_a_day(data_dir, UNRECORDED_STAMP):
+            return []
         items = ledger.inventory(home, project, eff.get("extra_skill_roots") or [])
         if not items:
             return []
-        return ["checkrein: no install ledger yet. %d installed skill(s) and plugin(s) are not recorded. "
-                "Run /checkrein:status to review them and record what you trust." % len(items)]
+        return [UNRECORDED % (len(items), "skill or plugin is" if len(items) == 1 else "skills and plugins are")]
     lines = []
     if report["changed"]:
-        lines.append("checkrein: changed since approval: %s. Review with /checkrein:status."
+        lines.append("checkrein: changed on disk since you approved them: %s. Re-vet with /checkrein:status."
                      % ", ".join(report["changed"][:15]))
+    if report.get("updated"):
+        lines.append("checkrein: updated by their marketplace: %s. Re-vet before you use them: /checkrein:status."
+                     % ", ".join(updated_label(u) for u in report["updated"][:15]))
     if report["unvetted"]:
         lines.append("checkrein: installed but never vetted: %s. Review with /checkrein:status."
                      % ", ".join(report["unvetted"][:15]))
@@ -260,7 +380,7 @@ def main(argv):
     try:
         raw = sys.stdin.read()
         if _too_deep(raw):
-            if mode == "pre":
+            if mode in ("pre", "skillshell"):
                 _pre_output("deny", "checkrein can't read this call: the hook input is nested more than %d levels "
                                     "deep." % MAX_DEPTH)
             return 0
@@ -278,9 +398,21 @@ def main(argv):
                 _disarm()
         elif mode == "session":
             session(payload or {})
+        elif mode in ("config", "skillshell"):
+            _arm(DEADLINE)
+            try:
+                (config if mode == "config" else skillshell)(payload)
+            finally:
+                _disarm()
     except _OutOfTime:
-        _pre_output("deny", "checkrein ran out of time (%g s) checking this call, so it is denied. Split it into "
-                            "smaller commands." % DEADLINE)
+        if mode == "config":
+            _config_failed(payload, "it ran out of time (%g s)" % DEADLINE)
+        elif mode == "skillshell":
+            _skill_output("checkrein ran out of time (%g s) checking this skill's shell command, so it is denied."
+                          % DEADLINE)
+        else:
+            _pre_output("deny", "checkrein ran out of time (%g s) checking this call, so it is denied. Split it "
+                                "into smaller commands." % DEADLINE)
     except BaseException as exc:  # noqa: BLE001 - every crash, SystemExit too, goes through fail_mode.
         _crashed(mode, payload, exc)
     return 0
@@ -292,11 +424,15 @@ def _crashed(mode, payload, exc):
         if mode == "pre":
             _fail(payload if isinstance(payload, dict) else {}, "internal error (%s: %s)."
                   % (type(exc).__name__, str(exc)[:300]))
+        elif mode == "config":
+            _config_failed(payload if isinstance(payload, dict) else {}, "internal error, %s" % type(exc).__name__)
+        elif mode == "skillshell":
+            _skillshell_failed(payload, "internal error (%s: %s)." % (type(exc).__name__, str(exc)[:300]))
         else:
-            _emit({"systemMessage": "checkrein: session check failed (%s). Run /checkrein:config doctor."
+            _emit({"systemMessage": "checkrein: session check failed (%s). Run /checkrein:status doctor."
                                     % type(exc).__name__})
     except BaseException:  # noqa: BLE001 - fail_mode itself failed, so the strictest answer stands.
-        if mode == "pre":
+        if mode in ("pre", "skillshell"):
             _pre_output("deny", "checkrein could not check this call (%s), so it is denied." % type(exc).__name__)
 
 

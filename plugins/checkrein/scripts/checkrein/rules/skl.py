@@ -523,3 +523,76 @@ def _gate_decision(cmd, ctx):
         return [Hit("SKL04", "Install gate decision: skillgate %s%s. This changes what the gate trusts, so a "
                              "person confirms it." % (sub or "(subcommand unclear)", detail))]
     return []
+
+
+# SKL06: the PreSkillShellCommand hook. A skill's injected shell command runs only when the skill is the one you
+# approved. Levels: off; changed (deny for a skill changed since approval); deny (also for a skill never recorded).
+_SKL06_CHANGED = ('The skill "%s"%s changed since you approved it, so its shell command does not run. Re-vet it '
+                  'with /checkrein:status.')
+_SKL06_UNRECORDED = ('The skill "%s"%s is not in the install ledger, so its shell command does not run. Review it '
+                     'with /checkrein:status.')
+_SKL06_LEDGER = ("The install ledger can't be read (%s), so checkrein can't tell whether the skill \"%s\" is the one "
+                 "you approved; its shell command does not run. Run /checkrein:status doctor.")
+_USER_SOURCES = ("usersettings", "user")
+_PROJECT_SOURCES = ("projectsettings", "project")
+_PLUGIN_SOURCES = ("plugin", "plugins")
+
+
+def _source_kind(source):
+    s = re.sub(r"[^a-z]", "", source.lower()) if isinstance(source, str) else ""
+    if s in _USER_SOURCES:
+        return "user"
+    if s in _PROJECT_SOURCES:
+        return "project"
+    if s in _PLUGIN_SOURCES:
+        return "plugin"
+    return None
+
+
+def skill_shell_items(payload, home, project_dir):
+    """(label, [(ledger key, path)]) for the skill running a shell command, or None when it can't be mapped."""
+    name = payload.get("command_name")
+    kind = _source_kind(payload.get("command_source"))
+    if not isinstance(name, str) or not name.strip() or kind is None:
+        return None
+    name = name.strip().lstrip("/")
+    if kind in ("user", "project"):
+        if "/" in name or name.startswith(".") or ":" in name:
+            return None
+        root = os.path.join(claude_dir(home), "skills") if kind == "user" else \
+            (os.path.join(project_dir, ".claude", "skills") if project_dir else None)
+        path = os.path.join(root, name) if root else None
+        if not path or not os.path.isfile(os.path.join(path, "SKILL.md")):
+            return None  # A command file, or a skill folder checkrein does not know.
+        return (name, ""), [("skill:%s:%s" % (kind, name), path)]
+    plugin = name.split(":", 1)[0]
+    if not plugin or is_checkrein(plugin):
+        return None  # checkrein's own skills.
+    spec, copies = ledger.installed_plugin_copies(home, plugin, project_dir)
+    if not spec or not copies:
+        return None
+    return (name, " (plugin:%s)" % spec), copies
+
+
+def skill_shell(payload, level, home, data_dir, project_dir):
+    """The SKL06 reason when this skill's shell command must not run, else None."""
+    if level not in ("changed", "deny"):
+        return None
+    found = skill_shell_items(payload, home, project_dir)
+    if found is None:
+        return None
+    (name, where), items = found
+    try:
+        data = ledger.load(data_dir)
+    except ledger.LedgerError as exc:
+        return _SKL06_LEDGER % (exc, name)
+    entries = (data or {}).get("entries") or {}
+    states = set()
+    for key, path in items:
+        states.add(ledger.plugin_state(entries, key, path) if key.startswith("plugin:")
+                   else ledger.skill_state(entries, key, path))
+    if "changed" in states:
+        return _SKL06_CHANGED % (name, where)
+    if "unrecorded" in states and level == "deny":
+        return _SKL06_UNRECORDED % (name, where)
+    return None
