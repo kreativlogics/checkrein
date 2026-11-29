@@ -210,6 +210,21 @@
         "strict": "report"
       }
     },
+    "SKL06": {
+      "group": "install-gate",
+      "title": "A skill's injected shell command, when the skill changed since approval or was never recorded",
+      "levels": [
+        "off",
+        "changed",
+        "deny"
+      ],
+      "presets": {
+        "relaxed": "off",
+        "standard": "changed",
+        "strict": "deny"
+      },
+      "notes": "Runs on Claude Code's PreSkillShellCommand event (2.1.332). Claude Code treats ask as deny there, so there is no ask level: changed denies only for a skill changed since you approved it; deny also covers skills never recorded in the ledger."
+    },
     "SLF01": {
       "group": "tamper",
       "title": "Edits to checkrein's own files, config, approvals or ledger",
@@ -225,6 +240,20 @@
       },
       "notes": "checkrein's own config and gate commands are asked about instead of denied.",
       "next": "the user changes checkrein with /checkrein:config, or edits the file themselves."
+    },
+    "SLF02": {
+      "group": "tamper",
+      "title": "A settings file change that turns checkrein or all hooks off, while a session runs",
+      "levels": [
+        "off",
+        "deny"
+      ],
+      "presets": {
+        "relaxed": "deny",
+        "standard": "deny",
+        "strict": "deny"
+      },
+      "notes": "Runs on Claude Code's ConfigChange event. A block keeps the change out of the running session only; it applies from the next session. Policy settings are never blocked."
     },
     "MCP01": {
       "group": "outbound",

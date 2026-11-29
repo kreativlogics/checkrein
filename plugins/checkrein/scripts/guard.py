@@ -3,6 +3,9 @@
 
   guard.py pre      PreToolUse: decide allow (no output), ask or deny.
   guard.py session  SessionStart: config notes and the skill/plugin drift report.
+  guard.py config   ConfigChange: block a settings change that turns checkrein or all hooks off (SLF02).
+  guard.py skillshell  PreSkillShellCommand: deny a skill's shell command when the skill changed since
+                    approval or was never recorded (SKL06).
 
 Reads the hook payload as JSON on stdin. Stdlib only, Python 3.9+.
 """
@@ -179,6 +182,80 @@ def pre(payload):
     _pre_output(level, reason)
 
 
+def _config_output(reason, message):
+    _emit({"decision": "block", "reason": reason, "systemMessage": message})
+
+
+def config(payload):
+    """ConfigChange: a settings file changed. Block the change for this session when it turns checkrein or every
+    hook off (SLF02). The event gives no content, so the file is read; policy settings are never blocked."""
+    from checkrein import cfg, context
+    from checkrein.rules import slf
+
+    if not isinstance(payload, dict) or payload.get("source") not in slf.CONFIG_SOURCES:
+        return
+    home = os.path.expanduser("~")
+    data_dir = context.default_data_dir(home)
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+    try:
+        level = cfg.resolve(data_dir, project).level("SLF02")
+    except cfg.ConfigError:
+        level = "deny"  # The check below needs no config, and a broken config must not switch it off.
+    if level == "off":
+        return
+    off, path = slf.config_change(payload, home, project, PLUGIN_ROOT, data_dir)
+    if off:
+        _config_output(*slf.config_messages(off, path, home))
+
+
+def _config_failed(payload, message):
+    """The ConfigChange check failed: fail_mode decides. ask can't be answered here, so it blocks like deny."""
+    if (payload or {}).get("source") not in ("user_settings", "project_settings", "local_settings"):
+        return  # policy_settings (a block is ignored there) and anything else checkrein does not judge.
+    mode = _fail_mode(payload)
+    if mode == "allow":
+        return
+    _config_output("checkrein SLF02 (deny): checkrein could not check this settings change (%s), so it is not "
+                   "applied to this session. (fail_mode is %s.)" % (message, mode),
+                   "checkrein could not check a settings change (%s); it applies from your next session. "
+                   "Run /checkrein:config doctor." % message)
+
+
+def skillshell(payload):
+    """PreSkillShellCommand: a skill's injected shell command is about to run. Deny it when the skill changed
+    since approval, or was never recorded (SKL06). ask is treated as deny on this event, so there is no ask."""
+    from checkrein import cfg, context
+    from checkrein.rules import hint_lines, skl
+    from checkrein.context import Hit
+
+    if not isinstance(payload, dict):
+        return _skillshell_failed(payload, "the hook input was not an object.")
+    home = os.path.expanduser("~")
+    data_dir = context.default_data_dir(home)
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd")
+    try:
+        level = cfg.resolve(data_dir, project).level("SKL06")
+    except cfg.ConfigError as exc:
+        return _skillshell_failed(payload, "%s" % exc)
+    reason = skl.skill_shell(payload, level, home, data_dir, project)
+    if reason:
+        hit = Hit("SKL06", reason, level="deny")
+        _skill_output("\n".join(["checkrein SKL06 (deny): %s" % reason] + hint_lines([hit])))
+
+
+def _skill_output(reason):
+    _pre_output("deny", reason)
+
+
+def _skillshell_failed(payload, message):
+    """The SKL06 check failed: fail_mode decides; ask is treated as deny on this event."""
+    mode = _fail_mode(payload if isinstance(payload, dict) else {})
+    if mode == "allow":
+        return
+    _skill_output("checkrein could not check this skill's shell command: %s Fix it with /checkrein:config doctor. "
+                  "(fail_mode is %s.)" % (message, mode))
+
+
 def session(payload):
     from checkrein import cfg, context, ledger
 
@@ -303,7 +380,7 @@ def main(argv):
     try:
         raw = sys.stdin.read()
         if _too_deep(raw):
-            if mode == "pre":
+            if mode in ("pre", "skillshell"):
                 _pre_output("deny", "checkrein can't read this call: the hook input is nested more than %d levels "
                                     "deep." % MAX_DEPTH)
             return 0
@@ -321,9 +398,21 @@ def main(argv):
                 _disarm()
         elif mode == "session":
             session(payload or {})
+        elif mode in ("config", "skillshell"):
+            _arm(DEADLINE)
+            try:
+                (config if mode == "config" else skillshell)(payload)
+            finally:
+                _disarm()
     except _OutOfTime:
-        _pre_output("deny", "checkrein ran out of time (%g s) checking this call, so it is denied. Split it into "
-                            "smaller commands." % DEADLINE)
+        if mode == "config":
+            _config_failed(payload, "it ran out of time (%g s)" % DEADLINE)
+        elif mode == "skillshell":
+            _skill_output("checkrein ran out of time (%g s) checking this skill's shell command, so it is denied."
+                          % DEADLINE)
+        else:
+            _pre_output("deny", "checkrein ran out of time (%g s) checking this call, so it is denied. Split it "
+                                "into smaller commands." % DEADLINE)
     except BaseException as exc:  # noqa: BLE001 - every crash, SystemExit too, goes through fail_mode.
         _crashed(mode, payload, exc)
     return 0
@@ -335,11 +424,15 @@ def _crashed(mode, payload, exc):
         if mode == "pre":
             _fail(payload if isinstance(payload, dict) else {}, "internal error (%s: %s)."
                   % (type(exc).__name__, str(exc)[:300]))
+        elif mode == "config":
+            _config_failed(payload if isinstance(payload, dict) else {}, "internal error, %s" % type(exc).__name__)
+        elif mode == "skillshell":
+            _skillshell_failed(payload, "internal error (%s: %s)." % (type(exc).__name__, str(exc)[:300]))
         else:
             _emit({"systemMessage": "checkrein: session check failed (%s). Run /checkrein:config doctor."
                                     % type(exc).__name__})
     except BaseException:  # noqa: BLE001 - fail_mode itself failed, so the strictest answer stands.
-        if mode == "pre":
+        if mode in ("pre", "skillshell"):
             _pre_output("deny", "checkrein could not check this call (%s), so it is denied." % type(exc).__name__)
 
 

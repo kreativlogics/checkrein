@@ -70,8 +70,24 @@ Most are tested as expected failures in `tests/test_cfgtool.py`, so a change tha
   through is not detected. Only `ln` and `link` are checked.
 - **A repository can switch checkrein off.** Project settings take precedence. A committed `.claude/settings.json`
   that sets checkrein to false in `enabledPlugins`, or sets `disableAllHooks: true`, turns checkrein off when a
-  session starts there. A git checkout, pull or merge mid-session that brings in such a file is not checked. Before
-  you open a repository you don't trust with Claude Code, look at its `.claude/settings*.json`.
+  session starts there. Before you open a repository you don't trust with Claude Code, look at its
+  `.claude/settings*.json`.
+- **SLF02 protects the running session only.** When a settings file changes mid-session (a git checkout, pull or
+  merge, another program, your editor), the ConfigChange hook blocks a change that turns checkrein or all hooks off,
+  so this session keeps checkrein on. The file itself is not changed back: the change applies from the next session,
+  and checkrein says so when it blocks. Policy (managed) settings are never blocked, since Claude Code ignores a block
+  there. Changes to `pluginConfigs`, `hooks` or `env` that arrive this way are not judged, only the two switches. A
+  settings file that is not valid JSON is let through. Claude Code gives the hook the file's path, not the change, so
+  checkrein reads the file as it is when the hook runs.
+- **SKL06 needs to know which skill is running.** It maps the event's skill name and source to the ledger: user and
+  project skills by folder name, plugin skills by the plugin name before the `:` and the marketplace Claude Code
+  installed it from. When it can't (a skill whose folder name differs from its name, a command file in
+  `.claude/commands`, a skill in an `extra_skill_roots` or nested folder, a skill from managed settings, a plugin name
+  that two marketplaces offer, a source name it does not know), the shell command runs unchecked. It refuses only a
+  skill's injected shell commands (`` !`…` ``): what the skill then asks Claude to do goes through the PreToolUse hook
+  like any other call.
+- **Older Claude Code versions.** checkrein is tested with Claude Code 2.1.332. PreSkillShellCommand (SKL06) is new
+  in that version; on an earlier one the hook never fires, so SKL06 does nothing there.
 - **Git config includes and unusual git folders.** Files that git config pulls in with `include` or `includeIf` are
   not protected. Neither are git folders in non-standard places: `--separate-git-dir`, bare repositories, or
   `GIT_DIR` pointing elsewhere.

@@ -456,3 +456,79 @@ def _drift(data_dir, home, project_dir, extra_roots, bind):
     if dirty and bind:
         save(data_dir, data)
     return report
+
+
+def skill_state(entries, key, path):
+    """ok, changed or unrecorded: an installed skill against its ledger entry. Read-only."""
+    entry = entries.get(key)
+    if entry is None:
+        return "unrecorded"
+    if entry.get("fingerprint") == fingerprint(path) or tree_hash(path) == entry.get("tree_hash"):
+        return "ok"
+    return "changed"
+
+
+def plugin_state(entries, key, path):
+    """ok, changed or unrecorded: one installed plugin copy (plugin:name@market#version) against its approval.
+
+    A copy that differs from what was vetted is changed, whether its marketplace updated it or it was edited.
+    """
+    _ekey, entry, expected = plugin_entry_for(entries, key)
+    if entry is None:
+        return "unrecorded"
+    known = (entry.get("caches") or {}).get(key)
+    if known and known.get("fingerprint") == fingerprint(path):
+        th = known.get("tree_hash")
+    else:
+        th = tree_hash(path)
+    if known and known.get("tree_hash") != th:
+        return "changed"
+    if expected is not None and th != expected:
+        return "changed"
+    return "ok"
+
+
+INSTALLED_MAX_BYTES = 8 * 1024 * 1024
+
+
+def installed_plugin_copies(home, plugin, project_dir=None):
+    """The copies Claude Code has installed of the plugin with this name: (name@market, [(cache key, path)]).
+
+    Read from Claude Code's installed_plugins.json, else from the plugin cache. (None, []) when no marketplace or
+    more than one offers a plugin of that name, since the copy that runs can't be told then.
+    """
+    path = os.path.join(_claude_dir(home), "plugins", "installed_plugins.json")
+    try:
+        data = json.loads(read_regular(path, INSTALLED_MAX_BYTES))
+    except (OSError, ValueError, RecursionError):
+        data = None
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if isinstance(plugins, dict):
+        specs = [s for s in plugins if isinstance(s, str) and s.partition("@")[0] == plugin and "@" in s]
+        if len(specs) != 1:
+            return None, []
+        installs = plugins[specs[0]]
+        installs = installs if isinstance(installs, list) else [installs]
+        copies = []
+        for inst in installs:
+            if not isinstance(inst, dict) or not isinstance(inst.get("installPath"), str):
+                continue
+            where = inst.get("projectPath")
+            if where and project_dir and os.path.realpath(where) != os.path.realpath(project_dir):
+                continue  # Installed for another project.
+            folder = inst["installPath"]
+            if os.path.isdir(folder):
+                copies.append(("plugin:%s#%s" % (specs[0], os.path.basename(os.path.normpath(folder))), folder))
+        return specs[0], copies
+    cache = plugin_cache_root(home)
+    try:
+        markets = sorted(m for m in os.listdir(cache) if os.path.isdir(os.path.join(cache, m, plugin)))
+    except OSError:
+        return None, []
+    if len(markets) != 1:
+        return None, []
+    spec = "%s@%s" % (plugin, markets[0])
+    root = os.path.join(cache, markets[0], plugin)
+    copies = [("plugin:%s#%s" % (spec, v), os.path.join(root, v)) for v in sorted(os.listdir(root))
+              if not v.startswith(".") and os.path.isdir(os.path.join(root, v))]
+    return spec, copies

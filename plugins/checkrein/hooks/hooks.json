@@ -1,5 +1,5 @@
 {
-  "description": "checkrein: checks tool calls before they run, and reports skill and plugin drift when a session starts.",
+  "description": "checkrein: checks tool calls before they run, refuses settings changes that turn it off and shell commands of skills changed since approval, and reports skill and plugin drift when a session starts.",
   "hooks": {
     "PreToolUse": [
       {
@@ -21,6 +21,30 @@
             "type": "command",
             "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" session",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "ConfigChange": [
+      {
+        "matcher": "user_settings|project_settings|local_settings",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" config",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -S \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" skillshell",
+            "timeout": 15
           }
         ]
       }

@@ -47,7 +47,10 @@ plugin and prints the install command. Meanwhile:
 - `claude plugin install` and `marketplace add` for anything not approved are denied (SKL02);
 - third-party skill installers run through `npx`, `uvx` and friends are denied (SKL03);
 - approving is always a person's decision (SKL04);
-- each session start reports skills and plugins that changed since approval or were never vetted (SKL05).
+- each session start reports skills and plugins that changed on disk or were updated by their marketplace since
+  approval, or were never vetted (SKL05);
+- a skill's own shell commands (`` !`…` `` in SKILL.md) do not run when the skill changed since approval, and in
+  strict also when it was never recorded (SKL06).
 
 **Secrets.** New lines with a real-format token or private key are denied in Write and Edit calls (SEC01), shell
 commands (SEC02) and outbound MCP calls (MCP02). Generic `password = "…"` patterns ask instead. The message names the
@@ -60,9 +63,10 @@ git config, `reset --hard`, forced `clean` (or `clean.requireForce` turned off),
 agents share, `stash`, `restore`, `add -A` and `commit -a` can ask (GIT06, strict).
 
 **Self-protection.** The agent can read checkrein's config and ledger but not change them, disable the plugin, or turn
-hooks off in settings by the means checkrein recognizes (SLF01); a program that changes files on its own, out of
-checkrein's sight, can still reach them, and a repository's committed `.claude/settings.json` can switch checkrein off
-there (see [limits](docs/limits.md)). Config changes go through `/checkrein:config`,
+hooks off in settings by the means checkrein recognizes (SLF01). A settings file that changes mid-session in a way
+that turns checkrein or all hooks off is blocked for that session and applies from the next one (SLF02). A program
+that changes files on its own, out of checkrein's sight, can still reach checkrein's files, and a repository's
+committed `.claude/settings.json` can switch checkrein off there (see [limits](docs/limits.md)). Config changes go through `/checkrein:config`,
 which asks you.
 
 **MCP writes (strict).** MCP tools that create, update, send or delete ask first and show the payload (MCP01).
