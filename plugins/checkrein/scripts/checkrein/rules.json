@@ -14,7 +14,8 @@
         "standard": "deny",
         "strict": "deny"
       },
-      "notes": "A force push to a protected branch is denied at any level except off. --force-with-lease is one step softer than the rule level."
+      "notes": "A force push to a protected branch is denied at any level except off. --force-with-lease is one step softer than the rule level.",
+      "next": "push without --force, or ask the user to change rules.GIT01 with /checkrein:config."
     },
     "GIT02": {
       "group": "git",
@@ -28,7 +29,8 @@
         "relaxed": "ask",
         "standard": "ask",
         "strict": "ask"
-      }
+      },
+      "next": "commit or stash the work first if it matters; the user decides whether to lose it."
     },
     "GIT03": {
       "group": "git",
@@ -42,7 +44,8 @@
         "relaxed": "ask",
         "standard": "ask",
         "strict": "ask"
-      }
+      },
+      "next": "list what would go with git clean -n first; the user decides whether to remove it."
     },
     "GIT04": {
       "group": "tamper",
@@ -56,7 +59,8 @@
         "relaxed": "ask",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "run the command with its hooks and fix what they report."
     },
     "GIT05": {
       "group": "tamper",
@@ -70,7 +74,8 @@
         "relaxed": "deny",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "leave the hooks as they are; the user changes them in their own terminal if they mean to."
     },
     "GIT06": {
       "group": "shared-tree",
@@ -84,7 +89,8 @@
         "relaxed": "off",
         "standard": "off",
         "strict": "ask"
-      }
+      },
+      "next": "name the paths you changed instead; the user decides about the rest."
     },
     "SEC01": {
       "group": "secrets",
@@ -98,7 +104,8 @@
         "relaxed": "ask",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "keep the secret out of the file: read it from an environment variable or a secrets manager."
     },
     "SEC02": {
       "group": "secrets",
@@ -112,7 +119,8 @@
         "relaxed": "deny",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "keep the token out of the command: read it from an environment variable or a file the command loads."
     },
     "SEC03": {
       "group": "secrets",
@@ -126,7 +134,8 @@
         "relaxed": "off",
         "standard": "off",
         "strict": "deny"
-      }
+      },
+      "next": "remove the secret from the staged changes, then commit again."
     },
     "SKL01": {
       "group": "install-gate",
@@ -140,7 +149,8 @@
         "relaxed": "deny",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "/checkrein:vet <source> to scan it and install it after the user approves."
     },
     "SKL02": {
       "group": "install-gate",
@@ -154,7 +164,8 @@
         "relaxed": "ask",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "/checkrein:vet <source> first; once the user approves it, the install is allowed."
     },
     "SKL03": {
       "group": "install-gate",
@@ -168,7 +179,8 @@
         "relaxed": "ask",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "/checkrein:vet <source> to scan the skill and install it after the user approves."
     },
     "SKL04": {
       "group": "install-gate",
@@ -182,7 +194,8 @@
         "relaxed": "ask",
         "standard": "ask",
         "strict": "ask"
-      }
+      },
+      "next": "the user confirms this themselves."
     },
     "SKL05": {
       "group": "install-gate",
@@ -210,7 +223,8 @@
         "standard": "deny",
         "strict": "deny"
       },
-      "notes": "checkrein's own config and gate commands are asked about instead of denied."
+      "notes": "checkrein's own config and gate commands are asked about instead of denied.",
+      "next": "the user changes checkrein with /checkrein:config, or edits the file themselves."
     },
     "MCP01": {
       "group": "outbound",
@@ -225,7 +239,8 @@
         "standard": "off",
         "strict": "ask"
       },
-      "notes": "The ask shows the payload with secrets hidden. Tools matching an mcp_routine glob (your own config only) pass."
+      "notes": "The ask shows the payload with secrets hidden. Tools matching an mcp_routine glob (your own config only) pass.",
+      "next": "the user confirms the call, or lists the tool in mcp_routine with /checkrein:config."
     },
     "MCP02": {
       "group": "outbound",
@@ -239,7 +254,8 @@
         "relaxed": "deny",
         "standard": "deny",
         "strict": "deny"
-      }
+      },
+      "next": "send the call without the secret; refer to it by name instead."
     }
   },
   "defaults": {

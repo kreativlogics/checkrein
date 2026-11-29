@@ -1,27 +1,39 @@
 # checkrein
 
-An enforcing install gate and secret guard for Claude Code.
+An install gate and secret guard for Claude Code. For people who install community skills and plugins and let the
+agent work with wide permissions.
 
-Skill and plugin scanners tell you what looks risky. checkrein makes the check hard to skip: new skills and plugins go
-through a quarantine and a verdict before they land, the common ways to copy them in some other way are stopped, and
-so are the ways the agent could turn the guard off that checkrein knows (the rest: [limits](docs/limits.md)). It
-also stops secrets being written into files, typed into commands or sent to MCP tools, and blocks the git commands
-that lose work or skip hooks.
+What it enforces, through Claude Code hooks:
 
-- Stdlib Python 3.9+, no dependencies, no network, no telemetry.
-- Every rule has a level (`off`, `ask`, `deny`) and a preset (`relaxed`, `standard`, `strict`).
-- About 40–80 ms per tool call, almost all of it Python start-up.
+1. New skills and plugins go through quarantine, a scan and your yes; the common ways to copy one in
+   around the gate are refused.
+2. Real-format tokens and private keys are refused in file writes, commands and outbound MCP calls.
+3. The agent cannot turn checkrein or your hooks off by the means checkrein recognizes.
 
-## Install
+What it cannot catch: [docs/limits.md](docs/limits.md).
 
 ```
 /plugin marketplace add kreativlogics/checkrein
 /plugin install checkrein@checkrein
 ```
 
-Then run `/checkrein:config` once. It looks at what you have (gitleaks, a skill scanner, hook managers, MCP servers),
-suggests a preset and writes your config after you agree. Run `/checkrein:status` to bring the skills and plugins
-you already have under the ledger.
+Then run `/checkrein:config` once. Example: the agent tries to add a skill by copying it in.
+
+```
+checkrein SKL01 (deny): Puts files into ~/.claude/skills outside the install gate (cp). Vet and install with /checkrein:vet instead; for a skill you wrote yourself, run /checkrein:status adopt afterwards.
+More: /checkrein:config explain SKL01
+```
+
+## Setting it up
+
+`/checkrein:config` looks at what you have (gitleaks, a skill scanner, hook managers, MCP servers), suggests a preset
+and writes your config after you agree. `/checkrein:status` brings the skills and plugins you already have under the
+ledger. Until you run `/checkrein:config`, each session starts with one line saying checkrein is on and how to set it
+up.
+
+- Stdlib Python 3.9+, no dependencies, no network, no telemetry.
+- Every rule has a level (`off`, `ask`, `deny`) and a preset (`relaxed`, `standard`, `strict`).
+- About 40–80 ms per tool call, almost all of it Python start-up.
 
 ## What it does
 

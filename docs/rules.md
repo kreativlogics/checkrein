@@ -23,6 +23,10 @@ SKL05 is a report, not a gate, so its levels are `off` and `report`.
 | [MCP01](#mcp01) MCP tools that write elsewhere | off | off | ask |
 | [MCP02](#mcp02) Secret in an outbound MCP call | deny | deny | deny |
 
+**Messages.** A deny or ask gives one line per rule that matched (`checkrein GIT01 (deny): what and why`), then a
+`Next:` line with what to do instead when that line does not already say it, then `More: /checkrein:config explain
+<the first rule>`.
+
 **Unattended runs.** In the `dontAsk` and `bypassPermissions` permission modes nobody can answer a question, so every
 `ask` becomes `deny`.
 

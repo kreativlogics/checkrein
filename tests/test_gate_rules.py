@@ -313,7 +313,11 @@ class VetAndApprove(GateCase):
     def test_adopt_and_session_report(self):
         make_skill(os.path.join(self.home, ".claude", "skills"), "mine")
         out = self.hook("session", {"source": "startup", "cwd": self.project})
-        self.assertIn("no install ledger yet", out["systemMessage"])
+        self.assertEqual("checkrein is on with the standard preset; run /checkrein:config to set it up.",
+                         out["systemMessage"])
+        self.write_config({"preset": "standard"})
+        out = self.hook("session", {"source": "startup", "cwd": self.project})
+        self.assertIn("1 skill or plugin is not in the ledger yet", out["systemMessage"])
         self.tool(SKILLGATE, "adopt", "--all")
         self.assertIsNone(self.hook("session", {"source": "startup", "cwd": self.project}))
         make_skill(os.path.join(self.home, ".claude", "skills"), "newcomer")

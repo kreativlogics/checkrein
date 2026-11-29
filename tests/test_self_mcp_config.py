@@ -150,6 +150,7 @@ class Failures(HookCase):
         self.assertDecision("allow", self.pre("Read", {"file_path": "/etc/hosts"}))
 
     def test_session_with_nothing_to_say_is_silent(self):
+        self.write_config({"preset": "standard"})
         self.assertIsNone(self.hook("session", {"cwd": self.project}))
 
     def test_timing(self):

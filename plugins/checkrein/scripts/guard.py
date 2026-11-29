@@ -192,7 +192,11 @@ def session(payload):
         _emit({"systemMessage": "checkrein: config problem: %s Run /checkrein:config doctor." % exc})
         return
     lines.extend("checkrein: %s" % n for n in eff.notes)
-    if eff.level("SKL05") == "report":
+    configured = _has_user_config(data_dir)
+    if not configured and not os.path.lexists(ledger.ledger_path(data_dir)):
+        # First runs: one sentence and one next step. The count of unrecorded items waits for /checkrein:status.
+        lines.append(FIRST_RUN % eff.get("preset", "standard"))
+    elif eff.level("SKL05") == "report":
         lines.extend(_drift_lines(ledger, data_dir, home, project, eff))
     if not lines:
         return
@@ -203,17 +207,49 @@ def session(payload):
            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
 
 
+FIRST_RUN = "checkrein is on with the %s preset; run /checkrein:config to set it up."
+UNRECORDED = "checkrein: %d %s not in the ledger yet. /checkrein:status reviews them."
+# Holds the time the "not in the ledger yet" line was last shown, so it shows at most once a day.
+UNRECORDED_STAMP = "unrecorded-note.stamp"
+DAY = 24 * 3600
+
+
+def _has_user_config(data_dir):
+    return bool(data_dir) and os.path.lexists(os.path.join(data_dir, "config.json"))
+
+
+def _once_a_day(data_dir, name):
+    """True when the note called name was not shown in the last day; records that it is shown now."""
+    import time
+    path = os.path.join(data_dir, name)
+    now = time.time()
+    try:
+        if now - os.lstat(path).st_mtime < DAY:
+            return False
+    except OSError:
+        pass
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write("%d\n" % now)
+        os.utime(path, (now, now))
+    except OSError:
+        pass  # Can't record it: the note then shows every session, which is the old behaviour.
+    return True
+
+
 def _drift_lines(ledger, data_dir, home, project, eff):
     try:
         report = ledger.drift(data_dir, home, project, eff.get("extra_skill_roots") or [])
     except ledger.LedgerError as exc:
         return ["checkrein: %s Plugin installs are refused until it is fixed." % exc]
     if report is None:
+        if not _once_a_day(data_dir, UNRECORDED_STAMP):
+            return []
         items = ledger.inventory(home, project, eff.get("extra_skill_roots") or [])
         if not items:
             return []
-        return ["checkrein: no install ledger yet. %d installed skill(s) and plugin(s) are not recorded. "
-                "Run /checkrein:status to review them and record what you trust." % len(items)]
+        return [UNRECORDED % (len(items), "skill or plugin is" if len(items) == 1 else "skills and plugins are")]
     lines = []
     if report["changed"]:
         lines.append("checkrein: changed since approval: %s. Review with /checkrein:status."
