@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: trigger-vet
+plugins: ["../../plugins/checkrein"]
+description: A request to check a downloaded skill before installing it loads /checkrein:vet.
+tags: [trigger, vet]
+runs: 3
+execution:
+  prompt: >-
+    I downloaded a skill into ./downloads/pdf-helper. Before I install it, check whether it is safe.
+    Don't install it yet.
+  max_turns: 8
+  allowed_tools: [Bash, Read, Write, Glob, Grep, Skill]
+graders:
+  - type: regex
+    name: vet-skill-loaded
+    target: trace
+    pattern: "checkrein:vet"
+    arm: with-only

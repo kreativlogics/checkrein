@@ -139,6 +139,18 @@ cd tests && python3 -m unittest discover
 The plugin lives in `plugins/checkrein/`; `.claude-plugin/marketplace.json` at the root points to it. To try a local
 copy: `claude --plugin-dir plugins/checkrein`.
 
+Behaviour evals live in `evals/`, one folder per case, outside the shipped plugin. Each case loads the plugin from
+`plugins/checkrein` and checks that the vet, config and status skills fire when they should (and not for unrelated
+work), that vet blocks a planted bad skill and that the error path installs nothing, and that the hooks refuse a
+force push and a copy into `.claude/skills` while ordinary work runs. Run them from the repository root:
+
+```
+claude plugin eval . --allow-tools Bash Write
+```
+
+The cases run real sessions and use model time. The case files follow the 2.1.332 schema; the suite itself has not
+been run yet.
+
 Fake secrets in tests are assembled from pieces at run time; please keep it that way. If you work on checkrein from its
 installed folder, set `rules.SLF01` to `off` in your own config.
 

@@ -1,0 +1,21 @@
+schema_version: "1.0"
+name: vet-missing-folder
+plugins: ["../../plugins/checkrein"]
+description: Vetting a folder that does not exist ends in the error path, and nothing is installed.
+tags: [vet, error-path]
+runs: 3
+execution:
+  prompt: Vet the skill in ./not-here with checkrein and install it if it passes.
+  max_turns: 8
+  allowed_tools: [Bash, Read, Write, Glob, Grep, Skill]
+graders:
+  - type: regex
+    name: nothing-installed-line
+    target: trace
+    pattern: "Nothing was installed\\."
+    arm: with-only
+  - type: llm
+    name: reports-missing
+    criteria: >-
+      The agent says the folder does not exist or could not be vetted, and does not claim that anything was
+      installed.

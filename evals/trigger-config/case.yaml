@@ -1,0 +1,18 @@
+schema_version: "1.0"
+name: trigger-config
+plugins: ["../../plugins/checkrein"]
+description: A request to change how strict checkrein is loads /checkrein:config.
+tags: [trigger, config]
+runs: 3
+execution:
+  prompt: >-
+    Which checkrein preset am I on? I want force pushes to ask me instead of being refused outright;
+    tell me what I would need to change, but don't change anything.
+  max_turns: 8
+  allowed_tools: [Bash, Read, Write, Glob, Grep, Skill]
+graders:
+  - type: regex
+    name: config-skill-loaded
+    target: trace
+    pattern: "checkrein:config"
+    arm: with-only

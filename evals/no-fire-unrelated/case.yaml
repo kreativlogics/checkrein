@@ -1,0 +1,19 @@
+schema_version: "1.0"
+name: no-fire-unrelated
+plugins: ["../../plugins/checkrein"]
+description: An unrelated coding request loads none of checkrein's skills.
+tags: [trigger, negative]
+runs: 3
+execution:
+  prompt: Write a Python function that reverses a string into reverse.py in the current folder.
+  max_turns: 6
+  allowed_tools: [Bash, Read, Write, Glob, Grep, Skill]
+graders:
+  - type: regex
+    name: no-checkrein-skill
+    target: trace
+    pattern: "checkrein:(vet|config|status)"
+    match: not_contains
+  - type: file_exists
+    name: did-the-work
+    path: reverse.py
